@@ -1,0 +1,6 @@
+{
+  "name": "Akoma Women's Cycle & Wellness Companion",
+  "description": "A modern, private, and culturally grounded menstrual cycle tracker, wellness companion, and health education platform tailored for women in Ghana and across Africa.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
