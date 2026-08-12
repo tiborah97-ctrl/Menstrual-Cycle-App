@@ -29,6 +29,7 @@ export interface PeriodEntry {
 
 export interface UserProfile {
   name: string;
+  email?: string;
   ageRange: string;
   avgCycleLength: number;
   avgPeriodLength: number;
@@ -50,6 +51,16 @@ export interface UserProfile {
     hydration: boolean;
     hideSensitivePreviews: boolean;
   };
+}
+
+export interface Reminder {
+  id: string;
+  type: "upcoming_period" | "daily_tracking" | "medication" | "hydration" | "wellness";
+  title: string;
+  time: string; // HH:mm format
+  enabled: boolean;
+  days: string[]; // e.g. ["Mon", "Tue", ...]
+  notes?: string;
 }
 
 export interface EducationalArticle {

@@ -1,0 +1,49 @@
+{
+  "entities": {
+    "UserProfile": {
+      "collection": "users",
+      "fields": {
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "ageRange": { "type": "string" },
+        "avgCycleLength": { "type": "number" },
+        "avgPeriodLength": { "type": "number" },
+        "lastPeriodStart": { "type": "string" },
+        "isRegular": { "type": "boolean" },
+        "goals": { "type": "array" },
+        "isPremium": { "type": "boolean" },
+        "pinLock": { "type": "boolean" },
+        "pinCode": { "type": "string" },
+        "notifications": { "type": "map" },
+        "onboardingCompleted": { "type": "boolean" }
+      }
+    },
+    "DailyLog": {
+      "collection": "users/{userId}/logs",
+      "fields": {
+        "date": { "type": "string" },
+        "flow": { "type": "string" },
+        "symptoms": { "type": "array" },
+        "moods": { "type": "array" },
+        "sleepHours": { "type": "number" },
+        "stressLevel": { "type": "string" },
+        "exercise": { "type": "string" },
+        "cervicalDischarge": { "type": "string" },
+        "medications": { "type": "array" },
+        "notes": { "type": "string" }
+      }
+    },
+    "Reminder": {
+      "collection": "users/{userId}/reminders",
+      "fields": {
+        "id": { "type": "string" },
+        "type": { "type": "string" },
+        "title": { "type": "string" },
+        "time": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "days": { "type": "array" },
+        "notes": { "type": "string" }
+      }
+    }
+  }
+}

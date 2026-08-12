@@ -87,8 +87,8 @@ export const Navigation: React.FC<NavigationProps> = ({
       </header>
 
       {/* Bottom Mobile Navigation Bar */}
-      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-[#262320] border-t border-[#E8E4DE] dark:border-[#3A3530] px-4 py-2 transition-colors">
-        <div className="max-w-md mx-auto flex flex-col space-y-1.5">
+      <nav className="fixed bottom-0 left-0 right-0 z-30 bg-white dark:bg-[#262320] border-t border-[#E8E4DE] dark:border-[#3A3530] px-4 pt-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0px))] transition-colors">
+        <div className="max-w-md mx-auto flex flex-col space-y-1">
           <div className="flex items-center justify-around">
             <button
               onClick={() => setActiveTab("home")}

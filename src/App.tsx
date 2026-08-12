@@ -1,10 +1,22 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
-
 import React, { useState, useEffect } from "react";
-import { UserProfile, PeriodEntry, DailyLog } from "./types";
+import { onAuthStateChanged, User as FirebaseUser } from "firebase/auth";
+import { auth, signOut, deleteUser } from "./lib/firebase";
+import { 
+  fetchUserProfile, 
+  saveUserProfile, 
+  fetchUserPeriods, 
+  savePeriodEntry, 
+  deletePeriodEntry, 
+  fetchUserDailyLogs, 
+  saveDailyLog, 
+  deleteDailyLog, 
+  fetchUserReminders, 
+  saveReminder, 
+  deleteReminder, 
+  wipeAllUserData, 
+  defaultUserProfile 
+} from "./lib/dataService";
+import { UserProfile, PeriodEntry, DailyLog, Reminder } from "./types";
 import { formatDateString } from "./utils/cycleCalculations";
 import { Navigation } from "./components/Navigation";
 import { DashboardView } from "./components/DashboardView";
@@ -15,81 +27,22 @@ import { EducationView } from "./components/EducationView";
 import { ProfilePrivacyView } from "./components/ProfilePrivacyView";
 import { OnboardingModal } from "./components/OnboardingModal";
 import { PinLockScreen } from "./components/PinLockScreen";
+import { AuthView } from "./components/AuthView";
+import { Heart, Loader2 } from "lucide-react";
 
 export default function App() {
-  const tenDaysAgo = new Date();
-  tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-  const defaultLastPeriodStart = formatDateString(tenDaysAgo);
+  const [authUser, setAuthUser] = useState<FirebaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [dataLoading, setDataLoading] = useState<boolean>(false);
 
-  const fiveDaysAgo = new Date(tenDaysAgo);
-  fiveDaysAgo.setDate(fiveDaysAgo.getDate() + 4);
-
-  // Initial State Load from LocalStorage
-  const [profile, setProfile] = useState<UserProfile>(() => {
-    const saved = localStorage.getItem("akoma_profile");
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error("Failed to parse saved profile", e);
-      }
-    }
-    return {
-      name: "Abena",
-      ageRange: "25-34",
-      avgCycleLength: 28,
-      avgPeriodLength: 5,
-      lastPeriodStart: defaultLastPeriodStart,
-      isRegular: true,
-      goals: ["Period tracking", "Understanding my cycle", "Wellness tracking"],
-      isOnboarded: false,
-      pinLock: null,
-      isLocked: false,
-      lockTimeoutMinutes: 5,
-      theme: "light",
-      currency: "GHS",
-      isPremium: false,
-      notifications: {
-        upcomingPeriod: true,
-        periodStart: true,
-        dailyTracking: true,
-        medication: true,
-        hydration: true,
-        hideSensitivePreviews: false,
-      },
-    };
+  // App State
+  const [profile, setProfile] = useState<UserProfile>({
+    name: "User",
+    ...defaultUserProfile,
   });
-
-  const [periods, setPeriods] = useState<PeriodEntry[]>(() => {
-    const saved = localStorage.getItem("akoma_periods");
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error("Failed to parse saved periods", e);
-      }
-    }
-    return [
-      {
-        id: "p-init-1",
-        startDate: defaultLastPeriodStart,
-        endDate: formatDateString(fiveDaysAgo),
-        isConfirmed: true,
-      },
-    ];
-  });
-
-  const [logs, setLogs] = useState<Record<string, DailyLog>>(() => {
-    const saved = localStorage.getItem("akoma_logs");
-    if (saved) {
-      try {
-        return JSON.parse(saved);
-      } catch (e) {
-        console.error("Failed to parse saved logs", e);
-      }
-    }
-    return {};
-  });
+  const [periods, setPeriods] = useState<PeriodEntry[]>([]);
+  const [logs, setLogs] = useState<Record<string, DailyLog>>({});
+  const [reminders, setReminders] = useState<Reminder[]>([]);
 
   const [activeTab, setActiveTab] = useState<
     "home" | "calendar" | "track" | "insights" | "education" | "profile"
@@ -99,18 +52,56 @@ export default function App() {
     formatDateString(new Date())
   );
 
-  // Sync state to local storage
+  // Listen to Firebase Auth state
   useEffect(() => {
-    localStorage.setItem("akoma_profile", JSON.stringify(profile));
-  }, [profile]);
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setAuthUser(user);
+      if (user) {
+        setDataLoading(true);
+        try {
+          // Fetch Profile
+          let userProf = await fetchUserProfile(user.uid);
+          if (!userProf) {
+            // First time user registration setup
+            const tenDaysAgo = new Date();
+            tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+            userProf = {
+              name: user.displayName || user.email?.split("@")[0] || "User",
+              email: user.email || "",
+              ...defaultUserProfile,
+              lastPeriodStart: formatDateString(tenDaysAgo),
+            };
+            await saveUserProfile(user.uid, userProf);
+          } else if (!userProf.email && user.email) {
+            userProf.email = user.email;
+          }
+          setProfile(userProf);
 
-  useEffect(() => {
-    localStorage.setItem("akoma_periods", JSON.stringify(periods));
-  }, [periods]);
+          // Fetch Periods, Logs, Reminders
+          const [userPeriods, userLogs, userReminders] = await Promise.all([
+            fetchUserPeriods(user.uid),
+            fetchUserDailyLogs(user.uid),
+            fetchUserReminders(user.uid),
+          ]);
 
-  useEffect(() => {
-    localStorage.setItem("akoma_logs", JSON.stringify(logs));
-  }, [logs]);
+          setPeriods(userPeriods);
+          setLogs(userLogs);
+          setReminders(userReminders);
+        } catch (err) {
+          console.error("Error loading user data from Firestore:", err);
+        } finally {
+          setDataLoading(false);
+        }
+      } else {
+        setPeriods([]);
+        setLogs({});
+        setReminders([]);
+      }
+      setAuthLoading(false);
+    });
+
+    return () => unsubscribe();
+  }, []);
 
   // Apply dark class to html document
   useEffect(() => {
@@ -121,111 +112,178 @@ export default function App() {
     }
   }, [profile.theme]);
 
-  // Handlers
-  const handleUpdateProfile = (updated: Partial<UserProfile>) => {
-    setProfile((prev) => ({ ...prev, ...updated }));
-  };
-
-  const handleSaveLog = (logData: Partial<DailyLog>) => {
-    const dateKey = logData.date || formatDateString(new Date());
-    setLogs((prev) => {
-      const existing = prev[dateKey] || {
-        date: dateKey,
-        flow: "none",
-        symptoms: [],
-        moods: [],
-        waterGlasses: 0,
-        sleepHours: 7,
-        stressLevel: "low",
-        exercise: "None",
-        cervicalDischarge: "none",
-        medications: [],
-        notes: "",
-      };
-
-      const updatedLog = { ...existing, ...logData };
-
-      // If user logged bleeding, automatically record/update current period entry
-      if (logData.flow && logData.flow !== "none") {
-        setPeriods((prevPeriods) => {
-          const exists = prevPeriods.some((p) => p.startDate === dateKey);
-          if (!exists) {
-            const endDate = new Date(dateKey);
-            endDate.setDate(endDate.getDate() + (profile.avgPeriodLength - 1));
-            return [
-              {
-                id: `p-${dateKey}`,
-                startDate: dateKey,
-                endDate: formatDateString(endDate),
-                isConfirmed: true,
-              },
-              ...prevPeriods,
-            ];
-          }
-          return prevPeriods;
-        });
+  // Data Actions
+  const handleUpdateProfile = async (updated: Partial<UserProfile>) => {
+    const newProfile = { ...profile, ...updated };
+    setProfile(newProfile);
+    if (authUser) {
+      try {
+        await saveUserProfile(authUser.uid, updated);
+      } catch (e) {
+        console.error("Failed saving profile to backend:", e);
       }
-
-      return { ...prev, [dateKey]: updatedLog };
-    });
+    }
   };
 
-  const handleUpdatePeriodStart = (newStartDate: string) => {
-    handleUpdateProfile({ lastPeriodStart: newStartDate });
+  const handleSaveLog = async (logData: Partial<DailyLog>) => {
+    const dateKey = logData.date || formatDateString(new Date());
+    const existing = logs[dateKey] || {
+      date: dateKey,
+      flow: "none",
+      symptoms: [],
+      moods: [],
+      waterGlasses: 0,
+      sleepHours: 7,
+      stressLevel: "low",
+      exercise: "None",
+      cervicalDischarge: "none",
+      medications: [],
+      notes: "",
+    };
 
-    // Ensure period list updates
-    setPeriods((prev) => {
-      const endDate = new Date(newStartDate);
-      endDate.setDate(endDate.getDate() + (profile.avgPeriodLength - 1));
-      return [
-        {
-          id: `p-${newStartDate}`,
-          startDate: newStartDate,
+    const updatedLog: DailyLog = { ...existing, ...logData };
+
+    setLogs((prev) => ({ ...prev, [dateKey]: updatedLog }));
+
+    if (authUser) {
+      try {
+        await saveDailyLog(authUser.uid, updatedLog);
+      } catch (e) {
+        console.error("Failed saving log to backend:", e);
+      }
+    }
+
+    // Auto update/create period if user logged flow
+    if (logData.flow && logData.flow !== "none") {
+      const exists = periods.some((p) => p.startDate === dateKey);
+      if (!exists) {
+        const endDate = new Date(dateKey);
+        endDate.setDate(endDate.getDate() + (profile.avgPeriodLength - 1));
+        const newPeriod: PeriodEntry = {
+          id: `p-${dateKey}`,
+          startDate: dateKey,
           endDate: formatDateString(endDate),
           isConfirmed: true,
-        },
-        ...prev.filter((p) => p.startDate !== newStartDate),
-      ];
-    });
+        };
+
+        setPeriods((prev) => [newPeriod, ...prev]);
+        if (authUser) {
+          savePeriodEntry(authUser.uid, newPeriod).catch(console.error);
+        }
+      }
+    }
   };
 
-  const handleClearAllData = () => {
-    localStorage.removeItem("akoma_profile");
-    localStorage.removeItem("akoma_periods");
-    localStorage.removeItem("akoma_logs");
+  const handleUpdatePeriodStart = async (newStartDate: string) => {
+    await handleUpdateProfile({ lastPeriodStart: newStartDate });
 
-    setProfile({
-      name: "",
-      ageRange: "25-34",
-      avgCycleLength: 28,
-      avgPeriodLength: 5,
-      lastPeriodStart: formatDateString(new Date()),
-      isRegular: true,
-      goals: ["Period tracking"],
-      isOnboarded: false,
-      pinLock: null,
-      isLocked: false,
-      lockTimeoutMinutes: 5,
-      theme: "light",
-      currency: "GHS",
-      isPremium: false,
-      notifications: {
-        upcomingPeriod: true,
-        periodStart: true,
-        dailyTracking: true,
-        medication: true,
-        hydration: true,
-        hideSensitivePreviews: false,
-      },
+    const endDate = new Date(newStartDate);
+    endDate.setDate(endDate.getDate() + (profile.avgPeriodLength - 1));
+    const newPeriod: PeriodEntry = {
+      id: `p-${newStartDate}`,
+      startDate: newStartDate,
+      endDate: formatDateString(endDate),
+      isConfirmed: true,
+    };
+
+    setPeriods((prev) => [
+      newPeriod,
+      ...prev.filter((p) => p.startDate !== newStartDate),
+    ]);
+
+    if (authUser) {
+      savePeriodEntry(authUser.uid, newPeriod).catch(console.error);
+    }
+  };
+
+  const handleSaveReminder = async (reminder: Reminder) => {
+    setReminders((prev) => {
+      const idx = prev.findIndex((r) => r.id === reminder.id);
+      if (idx >= 0) {
+        const copy = [...prev];
+        copy[idx] = reminder;
+        return copy;
+      }
+      return [...prev, reminder];
     });
-    setPeriods([]);
-    setLogs({});
+
+    if (authUser) {
+      try {
+        await saveReminder(authUser.uid, reminder);
+      } catch (e) {
+        console.error("Failed saving reminder to backend:", e);
+      }
+    }
+  };
+
+  const handleDeleteReminder = async (reminderId: string) => {
+    setReminders((prev) => prev.filter((r) => r.id !== reminderId));
+    if (authUser) {
+      try {
+        await deleteReminder(authUser.uid, reminderId);
+      } catch (e) {
+        console.error("Failed deleting reminder from backend:", e);
+      }
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut(auth);
+    } catch (e) {
+      console.error("Error signing out:", e);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!authUser) return;
+    try {
+      await wipeAllUserData(authUser.uid);
+      await deleteUser(authUser);
+    } catch (e) {
+      console.error("Error deleting user account:", e);
+    }
   };
 
   const todayStr = formatDateString(new Date());
 
+  // Initial Auth Loading Screen
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#1E1C1A] flex flex-col items-center justify-center p-4">
+        <div className="w-12 h-12 rounded-full bg-[#C05E41] flex items-center justify-center text-white mb-3 shadow-md animate-pulse">
+          <Heart className="w-6 h-6 fill-white" />
+        </div>
+        <p className="text-xs font-bold text-[#7D7872] dark:text-[#A8A29E] flex items-center space-x-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#C05E41]" />
+          <span>Authenticating Akoma Health...</span>
+        </p>
+      </div>
+    );
+  }
+
+  // If user is not logged in, render AuthView
+  if (!authUser) {
+    return <AuthView />;
+  }
+
+  // Data Loading Screen after Auth
+  if (dataLoading) {
+    return (
+      <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#1E1C1A] flex flex-col items-center justify-center p-4">
+        <div className="w-12 h-12 rounded-full bg-[#C05E41] flex items-center justify-center text-white mb-3 shadow-md">
+          <Heart className="w-6 h-6 fill-white" />
+        </div>
+        <p className="text-xs font-bold text-[#7D7872] dark:text-[#A8A29E] flex items-center space-x-2">
+          <Loader2 className="w-4 h-4 animate-spin text-[#C05E41]" />
+          <span>Loading your private cycle records...</span>
+        </p>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-stone-100 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans antialiased selection:bg-rose-500 selection:text-white transition-colors">
+    <div className="min-h-screen bg-stone-100 dark:bg-stone-950 text-stone-900 dark:text-stone-100 font-sans antialiased selection:bg-[#C05E41] selection:text-white transition-colors">
       {/* App Lock PIN Screen */}
       {profile.pinLock && profile.isLocked ? (
         <PinLockScreen
@@ -243,8 +301,8 @@ export default function App() {
             />
           )}
 
-          {/* Mobile Shell Frame */}
-          <div className="max-w-md mx-auto min-h-screen bg-stone-50 dark:bg-stone-900 shadow-xl border-x border-stone-200 dark:border-stone-800 flex flex-col relative">
+          {/* Mobile Shell Frame - Fits all phones & desktop views */}
+          <div className="max-w-md mx-auto min-h-screen bg-stone-50 dark:bg-[#1E1C1A] shadow-xl border-x border-stone-200 dark:border-stone-800 flex flex-col relative">
             {/* Header */}
             <Navigation
               activeTab={activeTab}
@@ -303,8 +361,14 @@ export default function App() {
               {activeTab === "profile" && (
                 <ProfilePrivacyView
                   profile={profile}
+                  reminders={reminders}
+                  periods={periods}
+                  logs={logs}
                   onUpdateProfile={handleUpdateProfile}
-                  onClearAllData={handleClearAllData}
+                  onSaveReminder={handleSaveReminder}
+                  onDeleteReminder={handleDeleteReminder}
+                  onSignOut={handleSignOut}
+                  onDeleteAccount={handleDeleteAccount}
                 />
               )}
             </main>

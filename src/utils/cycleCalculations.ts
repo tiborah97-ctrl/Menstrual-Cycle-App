@@ -140,6 +140,83 @@ export function getFertileWindow(lastPeriodStart: string, avgCycleLength: number
   };
 }
 
+export function calculateHistoricalStats(
+  periods: PeriodEntry[],
+  defaultAvgCycle: number = 28,
+  defaultAvgPeriod: number = 5
+): {
+  calculatedAvgCycle: number;
+  calculatedAvgPeriod: number;
+  cycleVariationDays: number;
+  recordedCycleCount: number;
+  hasSufficientData: boolean;
+} {
+  // Filter confirmed periods and sort by startDate ascending
+  const sorted = [...periods]
+    .filter((p) => p.isConfirmed)
+    .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
+
+  if (sorted.length === 0) {
+    return {
+      calculatedAvgCycle: defaultAvgCycle,
+      calculatedAvgPeriod: defaultAvgPeriod,
+      cycleVariationDays: 0,
+      recordedCycleCount: 0,
+      hasSufficientData: false,
+    };
+  }
+
+  // Calculate period durations
+  const periodDurations: number[] = [];
+  sorted.forEach((p) => {
+    if (p.startDate && p.endDate) {
+      const diff = getDaysDifference(p.startDate, p.endDate) + 1;
+      if (diff > 0 && diff <= 14) {
+        periodDurations.push(diff);
+      }
+    }
+  });
+
+  const calculatedAvgPeriod =
+    periodDurations.length > 0
+      ? Math.round(periodDurations.reduce((a, b) => a + b, 0) / periodDurations.length)
+      : defaultAvgPeriod;
+
+  // Calculate cycle gaps between consecutive period start dates
+  const cycleGaps: number[] = [];
+  for (let i = 1; i < sorted.length; i++) {
+    const gap = getDaysDifference(sorted[i - 1].startDate, sorted[i].startDate);
+    if (gap >= 15 && gap <= 60) {
+      cycleGaps.push(gap);
+    }
+  }
+
+  if (cycleGaps.length === 0) {
+    return {
+      calculatedAvgCycle: defaultAvgCycle,
+      calculatedAvgPeriod,
+      cycleVariationDays: 0,
+      recordedCycleCount: sorted.length,
+      hasSufficientData: false,
+    };
+  }
+
+  const calculatedAvgCycle = Math.round(cycleGaps.reduce((a, b) => a + b, 0) / cycleGaps.length);
+
+  // Standard deviation for variation
+  const mean = calculatedAvgCycle;
+  const variance = cycleGaps.reduce((acc, val) => acc + Math.pow(val - mean, 2), 0) / cycleGaps.length;
+  const cycleVariationDays = Math.round(Math.sqrt(variance) * 10) / 10;
+
+  return {
+    calculatedAvgCycle,
+    calculatedAvgPeriod,
+    cycleVariationDays,
+    recordedCycleCount: sorted.length,
+    hasSufficientData: cycleGaps.length >= 2,
+  };
+}
+
 export function analyzeLogs(logs: Record<string, DailyLog>): {
   topSymptoms: { name: string; count: number }[];
   topMoods: { name: string; count: number }[];
